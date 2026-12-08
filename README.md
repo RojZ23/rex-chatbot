@@ -1,10 +1,11 @@
 # Rex: the blunt film critic
  
-A small website with an AI chatbot named **Rex**, a blunt film critic who loves 80s horror, dislikes sequels and thinks CGI is overused. Built with **Flask** (Python) and the **Google Gemini API**, with a sci-fi terminal-style chat UI. No frameworks and no build step.
+A small website with an AI chatbot named **Rex**, a blunt film and TV critic who judges every genre on story, plot, characters, acting, pacing and craft. Built with **Flask** (Python) and the **Google Gemini API**, with a sci-fi terminal-style chat UI. No frameworks and no build step.
  
 ## Features
  
-- Rex always takes a side, gives one reason and keeps answers under 100 words
+- Rex always takes a side and backs it with a specific craft reason (story, plot, characters, acting, pacing...)
+- Short answers under 100 words, or a full review ("Verdict: X/10") up to 150 words when you ask for one
 - Persona, rules, facts and example answers live in one easy-to-edit file (`persona.py`)
 - Single endpoint: `POST /chat`
 - Your API key stays on the server and is never put in the frontend
@@ -19,6 +20,7 @@ A small website with an AI chatbot named **Rex**, a blunt film critic who loves 
 rex-chatbot/
 ├── app.py              Flask server: serves the page and handles POST /chat
 ├── persona.py          Rex's personality, rules, facts and examples (edit this!)
+├── movies.py           Live movie & TV data from TMDB (tools Gemini can call)
 ├── requirements.txt    Python packages
 ├── vercel.json         Makes sure templates/ and persona.py ship with the deploy
 ├── .gitignore          Keeps your key and junk files out of GitHub
@@ -79,6 +81,19 @@ vercel                          # accept the defaults
 vercel env add GEMINI_API_KEY   # paste your key
 vercel --prod
 ```
+ 
+## Live movie and TV data (TMDB)
+ 
+Rex can look up real, current data (release dates, cast, directors, ratings, seasons, what's in cinemas or trending) from **TMDB**. It is optional: without a TMDB token, Rex simply uses the `FACTS` list.
+ 
+1. Create a free account at https://www.themoviedb.org, then go to **Settings, API** and request an API key (choose the non-commercial/personal option).
+2. Copy the **API Read Access Token** (the long one, not the short API Key).
+3. Set it as an environment variable named `TMDB_READ_ACCESS_TOKEN`:
+   - Locally: `export TMDB_READ_ACCESS_TOKEN="your-token"`
+   - Vercel: **Settings, Environment Variables**, then **redeploy**.
+4. Ask Rex "Who directed The Fly?", "Is Stranger Things still airing?" or "What's in cinemas?".
+ 
+TMDB is free for non-commercial use. Commercial use needs its own agreement. The site must show TMDB's credit line (already included at the bottom of the chat).
  
 ## How it works
  
