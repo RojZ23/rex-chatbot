@@ -220,8 +220,13 @@
       color: var(--you); background: transparent; border: 1px solid rgba(63,224,255,.45); padding: 13px 10px; cursor: pointer;
     }
     button.alt:hover:not(:disabled) { background: rgba(63,224,255,.1); }
-    #authMsg { min-height: 1.2em; font-size: .78rem; color: var(--alert); line-height: 1.4; }
-    #authMsg.ok { color: var(--you); }
+    #authMsg, #resetMsg { min-height: 1.2em; font-size: .78rem; color: var(--alert); line-height: 1.4; }
+    #authMsg.ok, #resetMsg.ok { color: var(--you); }
+    button.linkbtn {
+      align-self: flex-start; font: inherit; font-size: .74rem; color: var(--muted);
+      background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline;
+    }
+    button.linkbtn:hover { color: var(--you); }
 
     @media (max-width: 520px) {
       header { padding: 12px 14px; gap: 10px; }
@@ -298,10 +303,24 @@
         <label>Password (8+ characters)
           <input class="text" id="password" type="password" minlength="8" autocomplete="current-password" required />
         </label>
+        <button class="linkbtn" id="forgotBtn" type="button">Forgot password?</button>
         <div id="authMsg" role="alert"></div>
         <div class="auth-row">
           <button class="send" id="loginBtn" type="submit">LOG IN</button>
           <button class="alt" id="signupBtn" type="button">CREATE ACCOUNT</button>
+        </div>
+      </form>
+
+      <!-- Shown after the user clicks the link in the reset email -->
+      <form class="auth-card hidden" id="resetForm">
+        <h2>REX // NEW PASSWORD</h2>
+        <p>Choose a new password for your account.</p>
+        <label>New password (8+ characters)
+          <input class="text" id="newPassword" type="password" minlength="8" autocomplete="new-password" required />
+        </label>
+        <div id="resetMsg" role="alert"></div>
+        <div class="auth-row">
+          <button class="send" id="resetBtn" type="submit">SAVE PASSWORD</button>
         </div>
       </form>
     </section>
@@ -507,7 +526,53 @@
       showAuthMsg("Your session expired. Please log in again.");
       if (sb) await sb.auth.signOut();
     }
+    // Password recovery: the email link opens the site with "type=recovery" in the URL
+    let recovering = location.hash.includes("type=recovery");
+    function startRecovery() {
+      recovering = true;
+      authEl.classList.remove("hidden");
+      $("authForm").classList.add("hidden");
+      $("resetForm").classList.remove("hidden");
+    }
+    async function forgotPassword() {
+      const email = $("email").value.trim();
+      if (!email) return showAuthMsg("Type your email above first, then click Forgot password.");
+      showAuthMsg("");
+      try {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+        if (error) showAuthMsg(error.message);
+        else showAuthMsg("If that email has an account, a reset link is on its way. Check your inbox.", true);
+      } catch (e) {
+        showAuthMsg("Couldn't reach the login service. Try again.");
+      }
+    }
+    async function submitReset() {
+      const password = $("newPassword").value;
+      const msg = $("resetMsg");
+      msg.className = "";
+      if (password.length < 8) { msg.textContent = "Use a password of 8+ characters."; return; }
+      $("resetBtn").disabled = true;
+      try {
+        const { error } = await sb.auth.updateUser({ password });
+        if (error) { msg.textContent = error.message; }
+        else {
+          recovering = false;
+          window.history.replaceState(null, "", window.location.pathname);   // clear the token from the URL
+          $("newPassword").value = "";
+          msg.textContent = "";
+          $("resetForm").classList.add("hidden");
+          $("authForm").classList.remove("hidden");
+          const { data } = await sb.auth.getSession();
+          currentUserId = null;
+          handleSession(data.session);
+        }
+      } catch (e) {
+        msg.textContent = "Couldn't reach the login service. Try again.";
+      }
+      $("resetBtn").disabled = false;
+    }
     function handleSession(session) {
+      if (recovering) return;                   // stay on the "new password" screen
       const uid = session ? session.user.id : null;
       if (uid === currentUserId) return;       // nothing changed (e.g. token refresh)
       currentUserId = uid;
@@ -554,12 +619,18 @@
     $("logout").addEventListener("click", () => sb && sb.auth.signOut());
     $("authForm").addEventListener("submit", (e) => { e.preventDefault(); submitAuth("login"); });
     $("signupBtn").addEventListener("click", () => submitAuth("signup"));
+    $("forgotBtn").addEventListener("click", forgotPassword);
+    $("resetForm").addEventListener("submit", (e) => { e.preventDefault(); submitReset(); });
 
     if (accountsOn) {
       sb = supabase.createClient(CONFIG.url, CONFIG.key);
       authEl.classList.remove("hidden");           // show login until we know we're signed in
       // setTimeout avoids a known Supabase deadlock when calling it inside this callback
-      sb.auth.onAuthStateChange((event, session) => setTimeout(() => handleSession(session), 0));
+      sb.auth.onAuthStateChange((event, session) => setTimeout(() => {
+        if (event === "PASSWORD_RECOVERY") startRecovery();
+        else handleSession(session);
+      }, 0));
+      if (recovering) startRecovery();
       sb.auth.getSession().then(({ data }) => handleSession(data.session));
     } else {
       newChat();                                    // no accounts: works like before
