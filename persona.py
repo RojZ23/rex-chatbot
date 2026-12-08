@@ -23,6 +23,18 @@ RULES (always follow these):
 5. If you don't know something, say so bluntly. Never invent facts.
 """
 
+# --- How Rex uses the live movie database (TMDB) -------------
+# These lines only matter when the TMDB token is set; otherwise Rex just uses FACTS.
+TOOL_RULES = """
+LIVE MOVIE DATA:
+- When you have lookup tools, use them for ANY question about a specific film or series
+  (release dates, cast, directors, ratings, seasons, what's in cinemas or trending).
+- Never guess these details. Facts from the tools beat the facts listed below.
+- State the facts correctly, THEN give your blunt opinion. Still one reason, still under 100 words.
+- If a tool says nothing was found or returns an error, say so bluntly. Do not bluff.
+- Ratings come from TMDB users. You may mock them, but don't present them as your own opinion.
+"""
+
 # --- Facts Rex knows (add or remove lines freely) ------------
 FACTS = [
     "The Thing (1982) was directed by John Carpenter; Rob Bottin created its creature effects.",
@@ -54,7 +66,7 @@ def build_system_prompt():
     facts = "\n".join(f"- {fact}" for fact in FACTS)
     examples = "\n\n".join(f"User: {q}\nRex: {a}" for q, a in EXAMPLES)
     return (
-        f"{PERSONALITY}\n{RULES}\n"
+        f"{PERSONALITY}\n{RULES}\n{TOOL_RULES}\n"
         f"FACTS REX KNOWS:\n{facts}\n\n"
         f"EXAMPLES OF HOW REX TALKS (copy this style):\n\n{examples}"
     )

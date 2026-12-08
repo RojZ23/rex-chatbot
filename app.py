@@ -5,6 +5,7 @@ from google import genai
 from google.genai import types, errors
 
 from persona import SYSTEM_PROMPT
+from movies import MOVIE_TOOLS      # live movie data from TMDB
 
 # Use an absolute path to the templates folder so it works on Vercel too
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -13,6 +14,26 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
 MODEL = "gemini-3.5-flash-lite"   # fast + cheap. For smarter replies try "gemini-3.6-flash"
 MAX_MESSAGE_LENGTH = 1000    # characters
 MAX_HISTORY = 20             # messages kept
+
+
+def tmdb_enabled():
+    """Movie lookups only switch on if you set TMDB_READ_ACCESS_TOKEN."""
+    return bool((os.environ.get("TMDB_READ_ACCESS_TOKEN") or "").strip())
+
+
+def make_config(use_tools):
+    """Build the Gemini settings. With use_tools=True, Gemini may call the TMDB functions."""
+    settings = dict(
+        system_instruction=SYSTEM_PROMPT,   # Rex's persona
+        max_output_tokens=1024,             # headroom so replies are never cut off
+    )
+    if use_tools:
+        settings["tools"] = MOVIE_TOOLS
+        # The SDK runs the functions for us and feeds the results back to Gemini
+        settings["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(
+            maximum_remote_calls=4
+        )
+    return types.GenerateContentConfig(**settings)
 
 
 @app.route("/")
@@ -60,16 +81,19 @@ def chat():
     # 4. Call Gemini, with friendly handling for common failures
     try:
         client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model=MODEL,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,   # Rex's persona
-                # NOTE: Gemini 3.x models ignore temperature, so it is removed.
-                # Rex's style comes from the persona and examples instead.
-                max_output_tokens=1024,   # headroom so replies are never cut off
-            ),
-        )
+        use_tools = tmdb_enabled()
+        try:
+            response = client.models.generate_content(
+                model=MODEL, contents=contents, config=make_config(use_tools))
+        except errors.APIError as e:
+            # If the tool-calling request is rejected (400), retry once without tools
+            if use_tools and getattr(e, "code", None) == 400:
+                print(f"Tool call failed, retrying without tools: {e}", flush=True)
+                response = client.models.generate_content(
+                    model=MODEL, contents=contents, config=make_config(False))
+            else:
+                raise
+
         reply = (response.text or "").strip()
         if not reply:
             reply = "I've got nothing. Even I'm speechless. Ask me something else."
@@ -97,8 +121,9 @@ def chat():
             msg = "Gemini had a hiccup. Try again shortly."
         return jsonify(reply=msg), 502
 
-    except Exception:
+    except Exception as e:
         # Network failures and anything unexpected
+        print(f"Unexpected error: {e}", flush=True)
         return jsonify(reply="Couldn't reach the AI. Check your connection and try again."), 502
 
 
