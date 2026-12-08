@@ -182,6 +182,7 @@
     button.send:hover:not(:disabled) { filter: brightness(1.15); }
     button.send:active:not(:disabled) { transform: translateY(1px); }
     button:disabled { opacity: .45; cursor: not-allowed; }
+    .credit { margin: 0; padding: 0 18px 12px; font-size: .66rem; color: var(--muted); text-align: center; }
     :focus-visible { outline: 2px solid var(--you); outline-offset: 2px; }
 
     /* Power-on flicker, once, when the page loads */
@@ -232,6 +233,7 @@
              placeholder="Ask Rex about a movie..." aria-label="Your message" />
       <button class="send" id="send" type="submit">SEND</button>
     </form>
+    <p class="credit">Movie data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
   </main>
 
   <script>
