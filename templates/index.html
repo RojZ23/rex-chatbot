@@ -9,6 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <!-- Supabase library: handles sign up / log in. Only used when accounts are switched on. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     /* ========= COLORS: change these to re-theme the whole site ========= */
     :root {
@@ -16,7 +18,6 @@
       --panel:   #0a1018;   /* terminal panel */
       --line:    #1b2a3a;   /* thin borders */
       --rex:     #ffb000;   /* Rex = amber phosphor */
-      --rex-dim: #8a5f00;
       --you:     #3fe0ff;   /* you = cyan */
       --text:    #d7e3ee;
       --muted:   #6c8196;
@@ -37,7 +38,7 @@
       padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
     }
     /* Faint grid + CRT scanlines over everything (never blocks clicks) */
-    body::before, body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+    body::before, body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 50; }
     body::before {
       background-image:
         linear-gradient(rgba(63,224,255,.035) 1px, transparent 1px),
@@ -48,33 +49,35 @@
       background: repeating-linear-gradient(to bottom, rgba(0,0,0,.18) 0 1px, transparent 1px 3px);
       mix-blend-mode: multiply;
     }
+    .hidden { display: none !important; }
 
-    /* ========= Main terminal window with cut corners ========= */
+    /* ========= Main terminal window ========= */
     .app {
-      position: relative; z-index: 1;
+      position: relative; z-index: 1; overflow: hidden;
       width: 100%; max-width: 760px; height: 100dvh; max-height: 900px;
       display: flex; flex-direction: column;
       background: linear-gradient(180deg, rgba(10,16,24,.96), rgba(6,10,16,.98));
       border: 1px solid var(--line);
       box-shadow: 0 0 0 1px rgba(63,224,255,.06), 0 0 60px rgba(63,224,255,.08), inset 0 0 80px rgba(0,0,0,.6);
+      animation: boot .7s ease-out both;
     }
     @media (min-width: 800px) {
       .app {
-        height: 92dvh; margin: 0 auto;
+        height: 92dvh;
         clip-path: polygon(22px 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%, 0 22px);
       }
     }
-    /* Little bracket marks in the corners */
     .app::before, .app::after {
-      content: ""; position: absolute; width: 18px; height: 18px; pointer-events: none;
+      content: ""; position: absolute; width: 18px; height: 18px; pointer-events: none; z-index: 2;
       border: 2px solid var(--rex);
     }
     .app::before { top: 8px; right: 8px; border-left: 0; border-bottom: 0; }
     .app::after  { bottom: 8px; left: 8px; border-right: 0; border-top: 0; }
+    @keyframes boot { 0% { opacity: 0; filter: brightness(2.2); } 30% { opacity: .6; } 45% { opacity: .25; } 100% { opacity: 1; filter: none; } }
 
     /* ========= Header ========= */
     header {
-      display: flex; align-items: center; gap: 14px;
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
       padding: 16px 18px; border-bottom: 1px solid var(--line);
     }
     .reticle {
@@ -95,6 +98,7 @@
     }
     .title p { margin: 4px 0 0; font-size: .78rem; color: var(--muted); }
     .side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+    .btns { display: flex; gap: 6px; }
     .status { font-size: .7rem; color: var(--you); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
     .status i {
       width: 7px; height: 7px; border-radius: 50%; background: var(--you);
@@ -103,13 +107,14 @@
     .status.busy { color: var(--rex); }
     .status.busy i { background: var(--rex); box-shadow: 0 0 8px var(--rex); animation-duration: .5s; }
     @keyframes pulse { 50% { opacity: .3; } }
-    #clear {
+    .small {
       font: inherit; font-size: .72rem; color: var(--muted); background: transparent;
       border: 1px solid var(--line); padding: 5px 10px; cursor: pointer;
       clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
       transition: color .15s, border-color .15s, background .15s;
     }
-    #clear:hover { color: var(--alert); border-color: var(--alert); background: rgba(255,90,77,.08); }
+    .small:hover { color: var(--you); border-color: var(--you); background: rgba(63,224,255,.06); }
+    #clear:hover, #logout:hover { color: var(--alert); border-color: var(--alert); background: rgba(255,90,77,.08); }
 
     /* ========= Messages ========= */
     #messages {
@@ -138,13 +143,10 @@
     }
     .msg.err .who { color: var(--alert); }
     .msg.err .body { border-left-color: var(--alert); background: rgba(255,90,77,.08); text-shadow: none; }
-
-    /* Typing indicator: Rex "analysing" with a blinking block */
     .analysing { color: var(--rex); font-size: .85rem; }
     .analysing b { display: inline-block; width: .6em; height: 1em; background: var(--rex);
                    vertical-align: -2px; margin-left: 4px; animation: blink .8s steps(1) infinite; }
     @keyframes blink { 50% { opacity: 0; } }
-    /* Cursor shown while Rex's reply is being typed out */
     .caret::after { content: ""; display: inline-block; width: .55em; height: 1em; margin-left: 2px;
                     background: var(--rex); vertical-align: -2px; animation: blink .8s steps(1) infinite; }
 
@@ -159,20 +161,16 @@
     #chips button:hover { background: rgba(63,224,255,.1); border-color: var(--you); }
 
     /* ========= Input row ========= */
-    form {
-      display: flex; gap: 10px; padding: 14px 18px 18px; border-top: 1px solid var(--line);
-      align-items: center;
-    }
+    form.chat { display: flex; gap: 10px; padding: 14px 18px 12px; border-top: 1px solid var(--line); align-items: center; }
     .prompt { color: var(--rex); font-weight: 500; user-select: none; }
-    input {
+    input.text {
       flex: 1; min-width: 0; font: inherit; font-size: 16px; /* 16px stops iPhone zoom */
       color: var(--text); background: rgba(0,0,0,.35);
       border: 1px solid var(--line); padding: 12px 14px; outline: none;
-      caret-color: var(--rex);
-      transition: border-color .15s, box-shadow .15s;
+      caret-color: var(--rex); transition: border-color .15s, box-shadow .15s;
     }
-    input::placeholder { color: var(--muted); }
-    input:focus { border-color: var(--rex); box-shadow: 0 0 0 1px rgba(255,176,0,.25), 0 0 18px rgba(255,176,0,.12); }
+    input.text::placeholder { color: var(--muted); }
+    input.text:focus { border-color: var(--rex); box-shadow: 0 0 0 1px rgba(255,176,0,.25), 0 0 18px rgba(255,176,0,.12); }
     button.send {
       font-family: var(--display); font-weight: 600; font-size: .8rem; letter-spacing: .18em;
       color: #1a1100; background: var(--rex); border: 0; padding: 14px 20px; cursor: pointer;
@@ -185,18 +183,55 @@
     .credit { margin: 0; padding: 0 18px 12px; font-size: .66rem; color: var(--muted); text-align: center; }
     :focus-visible { outline: 2px solid var(--you); outline-offset: 2px; }
 
-    /* Power-on flicker, once, when the page loads */
-    .app { animation: boot .7s ease-out both; }
-    @keyframes boot { 0% { opacity: 0; filter: brightness(2.2); } 30% { opacity: .6; } 45% { opacity: .25; } 100% { opacity: 1; filter: none; } }
+    /* ========= Saved chats sidebar ========= */
+    #sidebar {
+      position: absolute; top: 0; bottom: 0; left: 0; z-index: 5;
+      width: min(310px, 88%); display: flex; flex-direction: column;
+      background: #070c13; border-right: 1px solid var(--line);
+      box-shadow: 10px 0 40px rgba(0,0,0,.6);
+      transform: translateX(-105%); transition: transform .22s ease;
+    }
+    #sidebar.open { transform: translateX(0); }
+    .side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 14px; border-bottom: 1px solid var(--line); }
+    .side-head strong { font-family: var(--display); letter-spacing: .15em; color: var(--rex); font-size: .85rem; }
+    #convList { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+    .conv { display: flex; align-items: stretch; border: 1px solid var(--line); background: rgba(255,255,255,.015); }
+    .conv.active { border-color: var(--rex); background: rgba(255,176,0,.07); }
+    .conv .open { flex: 1; min-width: 0; text-align: left; font: inherit; font-size: .8rem; color: var(--text); background: transparent; border: 0; padding: 10px 11px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .conv .open:hover { color: var(--you); }
+    .conv .del { font: inherit; color: var(--muted); background: transparent; border: 0; border-left: 1px solid var(--line); padding: 0 11px; cursor: pointer; }
+    .conv .del:hover { color: var(--alert); }
+    .empty { color: var(--muted); font-size: .78rem; padding: 10px; line-height: 1.5; }
+    .whoami { padding: 10px 14px; border-top: 1px solid var(--line); font-size: .7rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ========= Login screen ========= */
+    #auth {
+      position: absolute; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center;
+      padding: 20px; background: rgba(4,7,12,.97);
+    }
+    .auth-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px; }
+    .auth-card h2 { margin: 0; font-family: var(--display); font-size: 1.15rem; letter-spacing: .22em; color: var(--rex); text-shadow: 0 0 12px rgba(255,176,0,.5); }
+    .auth-card p { margin: 0; font-size: .8rem; color: var(--muted); line-height: 1.5; }
+    .auth-card label { font-size: .72rem; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+    .auth-row { display: flex; gap: 10px; }
+    .auth-row button { flex: 1; }
+    button.alt {
+      font-family: var(--display); font-weight: 600; font-size: .75rem; letter-spacing: .12em;
+      color: var(--you); background: transparent; border: 1px solid rgba(63,224,255,.45); padding: 13px 10px; cursor: pointer;
+    }
+    button.alt:hover:not(:disabled) { background: rgba(63,224,255,.1); }
+    #authMsg { min-height: 1.2em; font-size: .78rem; color: var(--alert); line-height: 1.4; }
+    #authMsg.ok { color: var(--you); }
 
     @media (max-width: 520px) {
       header { padding: 12px 14px; gap: 10px; }
       .reticle { width: 36px; height: 36px; }
       .title h1 { font-size: 1.25rem; letter-spacing: .2em; }
       .title p { font-size: .7rem; }
+      .side { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
       #messages { padding: 14px; }
       .msg { max-width: 94%; }
-      form { padding: 12px 14px 14px; }
+      form.chat { padding: 12px 14px 10px; }
       button.send { padding: 14px 14px; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -214,7 +249,11 @@
       </div>
       <div class="side">
         <div class="status" id="status"><i></i><span id="statusText">Online</span></div>
-        <button id="clear" type="button">Clear chat</button>
+        <div class="btns">
+          <button class="small account-only" id="menuBtn" type="button">Chats</button>
+          <button class="small" id="clear" type="button">Clear chat</button>
+          <button class="small account-only" id="logout" type="button">Log out</button>
+        </div>
       </div>
     </header>
 
@@ -227,41 +266,78 @@
       <button type="button">Best sci-fi films to watch?</button>
     </div>
 
-    <form id="form">
+    <form class="chat" id="form">
       <span class="prompt" aria-hidden="true">&gt;</span>
-      <input id="input" type="text" maxlength="1000" autocomplete="off"
+      <input class="text" id="input" type="text" maxlength="1000" autocomplete="off"
              placeholder="Ask Rex about a movie..." aria-label="Your message" />
       <button class="send" id="send" type="submit">SEND</button>
     </form>
     <p class="credit">Movie data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+
+    <!-- Saved chats (slides in from the left) -->
+    <aside id="sidebar" aria-label="Saved chats">
+      <div class="side-head">
+        <strong>YOUR CHATS</strong>
+        <div class="btns">
+          <button class="small" id="newChat" type="button">+ New</button>
+          <button class="small" id="closeSide" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div id="convList"></div>
+      <div class="whoami" id="whoami"></div>
+    </aside>
+
+    <!-- Login screen -->
+    <section id="auth" class="hidden">
+      <form class="auth-card" id="authForm">
+        <h2>REX // ACCESS</h2>
+        <p>Log in to save your chats. Only you can see them.</p>
+        <label>Email
+          <input class="text" id="email" type="email" autocomplete="email" required />
+        </label>
+        <label>Password (8+ characters)
+          <input class="text" id="password" type="password" minlength="8" autocomplete="current-password" required />
+        </label>
+        <div id="authMsg" role="alert"></div>
+        <div class="auth-row">
+          <button class="send" id="loginBtn" type="submit">LOG IN</button>
+          <button class="alt" id="signupBtn" type="button">CREATE ACCOUNT</button>
+        </div>
+      </form>
+    </section>
   </main>
 
+  <!-- Settings from the server (public values only) -->
+  <script>const CONFIG = {{ config|tojson }};</script>
+
   <script>
-    const messagesEl = document.getElementById("messages");
-    const form = document.getElementById("form");
-    const input = document.getElementById("input");
-    const sendBtn = document.getElementById("send");
-    const clearBtn = document.getElementById("clear");
-    const chipsEl = document.getElementById("chips");
-    const statusEl = document.getElementById("status");
-    const statusText = document.getElementById("statusText");
+    const $ = (id) => document.getElementById(id);
+    const messagesEl = $("messages"), form = $("form"), input = $("input"), sendBtn = $("send");
+    const chipsEl = $("chips"), statusEl = $("status"), statusText = $("statusText");
+    const sidebar = $("sidebar"), convList = $("convList");
+    const authEl = $("auth"), authMsg = $("authMsg");
 
     const GREETING = "I'm Rex. Name a movie or series and I'll tell you what works, what doesn't, and whether it's worth your time.";
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    // The conversation lives here and is sent with every request
-    let history = [];
-    let runId = 0; // lets "Clear chat" cancel a reply that is still being typed
+    let history = [];          // used only when accounts are OFF (guest mode)
+    let runId = 0;             // lets a new chat cancel a reply that is still being typed
+    let conversationId = null; // the saved chat we're in (null = brand-new chat)
+    let currentUserId = null;
+    let convs = [];
+    let sb = null;             // Supabase client
 
+    const accountsOn = CONFIG.enabled && typeof supabase !== "undefined";
+    if (CONFIG.enabled && !accountsOn) console.error("Supabase library failed to load.");
+    if (!CONFIG.enabled) document.querySelectorAll(".account-only").forEach((el) => el.classList.add("hidden"));
+
+    // ---------- small helpers ----------
     function scrollDown() { messagesEl.scrollTop = messagesEl.scrollHeight; }
-
     function setBusy(busy) {
       statusEl.classList.toggle("busy", busy);
       statusText.textContent = busy ? "Thinking" : "Online";
     }
-
-    // Build one message: a small name line + the text body.
-    // textContent (not innerHTML) keeps it safe from HTML injection.
+    // textContent (not innerHTML) keeps everything safe from HTML injection
     function addMessage(text, who, extraClass = "") {
       const wrap = document.createElement("div");
       wrap.className = "msg " + who + " " + extraClass;
@@ -276,22 +352,18 @@
       scrollDown();
       return { wrap, body };
     }
-
-    // Typing indicator
     function showTyping() {
       const m = addMessage("", "bot");
       m.body.innerHTML = '<span class="analysing">analysing<b></b></span>';
       return m.wrap;
     }
-
-    // Type Rex's reply out letter by letter (skipped if reduced motion is on)
     function typeOut(text, el, myRun, done) {
       if (reduceMotion) { el.textContent = text; scrollDown(); return done(); }
       let i = 0;
-      const step = Math.max(1, Math.ceil(text.length / 140)); // long replies type faster
+      const step = Math.max(1, Math.ceil(text.length / 140));
       el.classList.add("caret");
       const timer = setInterval(() => {
-        if (myRun !== runId) { clearInterval(timer); return; } // chat was cleared
+        if (myRun !== runId) { clearInterval(timer); return; }
         i += step;
         el.textContent = text.slice(0, i);
         scrollDown();
@@ -299,16 +371,90 @@
       }, 16);
     }
 
-    function reset() {
+    // ---------- talking to our server (adds the login token when logged in) ----------
+    async function getToken() {
+      if (!sb) return null;
+      const { data } = await sb.auth.getSession();
+      return data.session ? data.session.access_token : null;
+    }
+    async function api(path, options = {}) {
+      const headers = { "Content-Type": "application/json" };
+      const t = await getToken();
+      if (t) headers.Authorization = "Bearer " + t;
+      return fetch(path, { ...options, headers });
+    }
+
+    // ---------- saved chats ----------
+    function renderConvs() {
+      convList.innerHTML = "";
+      if (!convs.length) {
+        const p = document.createElement("div");
+        p.className = "empty";
+        p.textContent = "No saved chats yet. Ask Rex something and it will show up here.";
+        convList.appendChild(p);
+        return;
+      }
+      convs.forEach((c) => {
+        const row = document.createElement("div");
+        row.className = "conv" + (c.id === conversationId ? " active" : "");
+        const open = document.createElement("button");
+        open.className = "open"; open.type = "button"; open.textContent = c.title || "New chat";
+        open.addEventListener("click", () => openConversation(c.id));
+        const del = document.createElement("button");
+        del.className = "del"; del.type = "button"; del.textContent = "✕";
+        del.setAttribute("aria-label", "Delete chat");
+        del.addEventListener("click", () => deleteConversation(c.id));
+        row.append(open, del);
+        convList.appendChild(row);
+      });
+    }
+    async function loadConversations() {
+      try {
+        const res = await api("/api/conversations");
+        if (res.status === 401) return handleExpired();
+        const data = await res.json();
+        convs = data.conversations || [];
+      } catch (e) { convs = []; }
+      renderConvs();
+    }
+    async function openConversation(id) {
+      runId++;
+      try {
+        const res = await api("/api/conversations/" + id + "/messages");
+        if (res.status === 401) return handleExpired();
+        const data = await res.json();
+        messagesEl.innerHTML = "";
+        (data.messages || []).forEach((m) => addMessage(m.content, m.role === "user" ? "user" : "bot"));
+        conversationId = id;
+        chipsEl.style.display = "none";
+        setBusy(false); sendBtn.disabled = false;
+        renderConvs(); closeSidebar(); scrollDown();
+      } catch (e) {
+        addMessage("Couldn't load that chat.", "bot", "err");
+      }
+    }
+    async function deleteConversation(id) {
+      if (!confirm("Delete this chat for good?")) return;
+      await api("/api/conversations/" + id, { method: "DELETE" });
+      if (id === conversationId) newChat();
+      loadConversations();
+    }
+    function newChat() {
       runId++;
       history = [];
+      conversationId = null;
       messagesEl.innerHTML = "";
       chipsEl.style.display = "flex";
       setBusy(false);
       sendBtn.disabled = false;
       addMessage(GREETING, "bot");
+      renderConvs();
+      closeSidebar();
     }
+    function openSidebar() { sidebar.classList.add("open"); }
+    function closeSidebar() { sidebar.classList.remove("open"); }
 
+    // ---------- sending a message ----------
     async function sendMessage(message) {
       if (!message) return;
       const myRun = runId;
@@ -320,14 +466,14 @@
       const typing = showTyping();
 
       try {
-        const res = await fetch("/chat", {
+        const res = await api("/chat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message, history }),
+          body: JSON.stringify({ message, history, conversation_id: conversationId }),
         });
+        if (res.status === 401 && accountsOn) { typing.remove(); return handleExpired(); }
         const data = await res.json();
         const reply = data.reply || "Rex went quiet. Try again.";
-        if (myRun !== runId) return; // chat was cleared while waiting
+        if (myRun !== runId) return; // user started a new chat while waiting
         typing.remove();
 
         const m = addMessage("", "bot", res.ok ? "" : "err");
@@ -335,10 +481,14 @@
           setBusy(false); sendBtn.disabled = false; input.focus();
         });
 
-        // Only save successful exchanges to the history
         if (res.ok) {
           history.push({ role: "user", content: message });
           history.push({ role: "assistant", content: reply });
+          if (data.conversation_id) {
+            const wasNew = !conversationId;
+            conversationId = data.conversation_id;
+            if (wasNew || data.saved) loadConversations();
+          }
         }
       } catch (err) {
         if (myRun !== runId) return;
@@ -348,14 +498,72 @@
       }
     }
 
-    form.addEventListener("submit", (e) => {   // Enter key submits the form
-      e.preventDefault();
-      sendMessage(input.value.trim());
-    });
-    chipsEl.querySelectorAll("button").forEach((b) =>
-      b.addEventListener("click", () => sendMessage(b.textContent)));
-    clearBtn.addEventListener("click", reset);
-    reset();
+    // ---------- login / logout ----------
+    function showAuthMsg(text, ok = false) {
+      authMsg.textContent = text;
+      authMsg.className = ok ? "ok" : "";
+    }
+    async function handleExpired() {
+      showAuthMsg("Your session expired. Please log in again.");
+      if (sb) await sb.auth.signOut();
+    }
+    function handleSession(session) {
+      const uid = session ? session.user.id : null;
+      if (uid === currentUserId) return;       // nothing changed (e.g. token refresh)
+      currentUserId = uid;
+      if (uid) {
+        authEl.classList.add("hidden");
+        $("whoami").textContent = session.user.email || "";
+        newChat();
+        loadConversations();
+      } else {
+        authEl.classList.remove("hidden");
+        convs = []; renderConvs();
+        messagesEl.innerHTML = ""; history = []; conversationId = null;
+        closeSidebar();
+      }
+    }
+    async function submitAuth(kind) {
+      const email = $("email").value.trim();
+      const password = $("password").value;
+      if (!email || password.length < 8) return showAuthMsg("Enter an email and a password of 8+ characters.");
+      showAuthMsg("");
+      $("loginBtn").disabled = $("signupBtn").disabled = true;
+      try {
+        if (kind === "signup") {
+          const { data, error } = await sb.auth.signUp({ email, password });
+          if (error) showAuthMsg(error.message);
+          else if (!data.session) showAuthMsg("Account created. Check your email to confirm it, then log in.", true);
+        } else {
+          const { error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) showAuthMsg(error.message);
+        }
+      } catch (e) {
+        showAuthMsg("Couldn't reach the login service. Try again.");
+      }
+      $("loginBtn").disabled = $("signupBtn").disabled = false;
+    }
+
+    // ---------- wire everything up ----------
+    form.addEventListener("submit", (e) => { e.preventDefault(); sendMessage(input.value.trim()); });
+    chipsEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => sendMessage(b.textContent)));
+    $("clear").addEventListener("click", newChat);
+    $("newChat").addEventListener("click", newChat);
+    $("menuBtn").addEventListener("click", () => { loadConversations(); openSidebar(); });
+    $("closeSide").addEventListener("click", closeSidebar);
+    $("logout").addEventListener("click", () => sb && sb.auth.signOut());
+    $("authForm").addEventListener("submit", (e) => { e.preventDefault(); submitAuth("login"); });
+    $("signupBtn").addEventListener("click", () => submitAuth("signup"));
+
+    if (accountsOn) {
+      sb = supabase.createClient(CONFIG.url, CONFIG.key);
+      authEl.classList.remove("hidden");           // show login until we know we're signed in
+      // setTimeout avoids a known Supabase deadlock when calling it inside this callback
+      sb.auth.onAuthStateChange((event, session) => setTimeout(() => handleSession(session), 0));
+      sb.auth.getSession().then(({ data }) => handleSession(data.session));
+    } else {
+      newChat();                                    // no accounts: works like before
+    }
   </script>
 </body>
 </html>
