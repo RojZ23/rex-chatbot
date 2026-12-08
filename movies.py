@@ -43,7 +43,7 @@ def _get(path, params=None):
     return data
 
 
-def _short(text, limit=300):
+def _short(text, limit=500):
     """Trim long descriptions so we don't send too much text to Gemini."""
     text = (text or "").strip()
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "..."
@@ -140,5 +140,55 @@ def whats_new(list_name: str) -> dict:
     return {"list": list_name, "items": items}
 
 
+# ---------------------------------------------------------------
+# TOOL 3: best-rated titles in a genre
+# ---------------------------------------------------------------
+MOVIE_GENRES = {
+    "action": 28, "adventure": 12, "animation": 16, "comedy": 35, "crime": 80,
+    "documentary": 99, "drama": 18, "family": 10751, "fantasy": 14, "history": 36,
+    "horror": 27, "music": 10402, "mystery": 9648, "romance": 10749,
+    "science fiction": 878, "thriller": 53, "war": 10752, "western": 37,
+}
+TV_GENRES = {
+    "action": 10759, "adventure": 10759, "animation": 16, "comedy": 35, "crime": 80,
+    "documentary": 99, "drama": 18, "family": 10751, "fantasy": 10765, "mystery": 9648,
+    "science fiction": 10765, "war": 10768, "western": 37,
+}
+
+
+def top_rated_by_genre(genre: str, media: str = "movie") -> dict:
+    """Get the best-rated movies or TV series in a genre, according to TMDB voters.
+    Use this for questions like "best horror films", "top sci-fi series",
+    or "what comedy should I watch".
+
+    Args:
+        genre: A genre such as "horror", "comedy", "drama", "science fiction",
+            "thriller", "romance", "animation", "action", "crime", "war" or "western".
+        media: "movie" (default) or "tv" for series.
+    """
+    media = "tv" if media.lower().strip() in ("tv", "series", "show", "shows") else "movie"
+    name = genre.lower().strip().replace("sci-fi", "science fiction").replace("scifi", "science fiction")
+    table = TV_GENRES if media == "tv" else MOVIE_GENRES
+    if name not in table:
+        return {"error": f"Unknown genre. Choose from: {', '.join(table)}"}
+    data = _get(f"/discover/{media}", {
+        "with_genres": str(table[name]),
+        "sort_by": "vote_average.desc",
+        "vote_count.gte": "500" if media == "tv" else "2000",   # skip obscure, few-vote titles
+        "include_adult": "false",
+    })
+    if "error" in data:
+        return data
+    items = []
+    for r in data.get("results", [])[:8]:
+        date = r.get("release_date") or r.get("first_air_date") or ""
+        items.append({
+            "title": r.get("title") or r.get("name"),
+            "year": date[:4],
+            "tmdb_rating": round(r.get("vote_average", 0), 1),
+        })
+    return {"genre": name, "type": media, "top_rated_by_voters": items}
+
+
 # Gemini gets this list of tools
-MOVIE_TOOLS = [lookup_title, whats_new]
+MOVIE_TOOLS = [lookup_title, whats_new, top_rated_by_genre]
