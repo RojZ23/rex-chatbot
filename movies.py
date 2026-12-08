@@ -4,6 +4,7 @@
 # whenever a question needs real, current facts.
 import os
 import time
+from contextvars import ContextVar
 import requests
 
 BASE = "https://api.themoviedb.org/3"
@@ -43,6 +44,37 @@ def _get(path, params=None):
     return data
 
 
+# ---------------------------------------------------------------
+# Pictures. The tools quietly collect poster and actor photo URLs here.
+# app.py hands them to the web page next to Rex's reply, so Gemini never
+# has to write (or invent) image links itself.
+# ---------------------------------------------------------------
+IMG_BASE = "https://image.tmdb.org/t/p/"
+MAX_IMAGES = 8
+_images = ContextVar("rex_images", default=None)
+
+
+def start_image_collection():
+    """Call once at the start of each chat request."""
+    _images.set([])
+
+
+def collected_images():
+    """Pictures gathered by the tools during this request."""
+    return list(_images.get() or [])
+
+
+def _add_image(path, size, caption, kind):
+    """Remember one TMDB picture (skips missing ones and duplicates)."""
+    bucket = _images.get()
+    if bucket is None or not path or len(bucket) >= MAX_IMAGES:
+        return
+    url = f"{IMG_BASE}{size}{path}"
+    if any(i["url"] == url for i in bucket):
+        return
+    bucket.append({"url": url, "caption": caption or "", "kind": kind})
+
+
 def _short(text, limit=500):
     """Trim long descriptions so we don't send too much text to Gemini."""
     text = (text or "").strip()
@@ -77,6 +109,11 @@ def lookup_title(title: str) -> dict:
 
     credits = d.get("credits", {})
     cast = [c["name"] for c in credits.get("cast", [])[:5]]
+
+    # Pictures for the page: the poster, then the top 3 actors' photos
+    _add_image(d.get("poster_path"), "w342", d.get("title") or d.get("name"), "poster")
+    for c in credits.get("cast", [])[:3]:
+        _add_image(c.get("profile_path"), "w185", c.get("name"), "person")
     info = {
         "found": True,
         "type": "movie" if kind == "movie" else "tv series",
@@ -131,6 +168,7 @@ def whats_new(list_name: str) -> dict:
         return data
     items = []
     for r in data.get("results", [])[:8]:
+        _add_image(r.get("poster_path"), "w185", r.get("title") or r.get("name"), "poster")
         items.append({
             "title": r.get("title") or r.get("name"),
             "type": "tv series" if (r.get("media_type") == "tv" or "name" in r and "title" not in r) else "movie",
@@ -182,6 +220,7 @@ def top_rated_by_genre(genre: str, media: str = "movie") -> dict:
     items = []
     for r in data.get("results", [])[:8]:
         date = r.get("release_date") or r.get("first_air_date") or ""
+        _add_image(r.get("poster_path"), "w185", r.get("title") or r.get("name"), "poster")
         items.append({
             "title": r.get("title") or r.get("name"),
             "year": date[:4],

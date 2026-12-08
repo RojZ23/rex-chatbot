@@ -9,7 +9,7 @@ from google import genai
 from google.genai import types, errors
 
 from persona import SYSTEM_PROMPT
-from movies import MOVIE_TOOLS      # live movie data from TMDB
+from movies import MOVIE_TOOLS, start_image_collection, collected_images   # live movie data + pictures from TMDB
 
 # Use an absolute path to the templates folder so it works on Vercel too
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -215,6 +215,7 @@ def chat():
             is_new_chat = True
 
     contents = to_contents(history, message)
+    start_image_collection()      # the movie tools drop poster/actor photo links here
 
     # 4. Call Gemini, with friendly handling for common failures
     try:
@@ -232,6 +233,7 @@ def chat():
             else:
                 raise
 
+        images = collected_images() if use_tools else []
         reply = (response.text or "").strip()
         if not reply:
             reply = "I've got nothing. Even I'm speechless. Ask me something else."
@@ -278,9 +280,9 @@ def chat():
                body={"updated_at": datetime.now(timezone.utc).isoformat()})
         except (DBError, AuthError) as e:
             print(f"Could not save chat: {e}", flush=True)
-            return jsonify(reply=reply, conversation_id=conversation_id, saved=False)
+            return jsonify(reply=reply, conversation_id=conversation_id, saved=False, images=images)
 
-    return jsonify(reply=reply, conversation_id=conversation_id, saved=True)
+    return jsonify(reply=reply, conversation_id=conversation_id, saved=True, images=images)
 
 
 if __name__ == "__main__":
