@@ -10,7 +10,7 @@ from persona import SYSTEM_PROMPT
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
 
-MODEL = "gemini-3.5-flash-lite"   # change here if Google renames/retires the model
+MODEL = "gemini-3.5-flash-lite"   # fast + cheap. For smarter replies try "gemini-3.6-flash"
 MAX_MESSAGE_LENGTH = 1000    # characters
 MAX_HISTORY = 20             # messages kept
 
@@ -34,7 +34,7 @@ def chat():
         return jsonify(reply=f"Too long. Keep it under {MAX_MESSAGE_LENGTH} characters."), 400
 
     # 2. Read the API key from the environment (never from frontend code)
-    api_key = os.environ.get("GEMINI_API_KEY")
+    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip().strip('"').strip("'")
     if not api_key:
         return jsonify(reply="Server setup problem: GEMINI_API_KEY is not set."), 500
 
@@ -65,10 +65,9 @@ def chat():
             contents=contents,
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,   # Rex's persona
-                temperature=0.9,
-                max_output_tokens=400,
-                # Turn off "thinking" so short answers aren't cut off
-                thinking_config=types.ThinkingConfig(thinking_budget=0),
+                # NOTE: Gemini 3.x models ignore temperature, so it is removed.
+                # Rex's style comes from the persona and examples instead.
+                max_output_tokens=1024,   # headroom so replies are never cut off
             ),
         )
         reply = (response.text or "").strip()
@@ -78,12 +77,22 @@ def chat():
 
     except errors.APIError as e:
         code = getattr(e, "code", None)
+        detail = str(getattr(e, "message", "") or e)
+        # Print the real error so you can read it in Vercel > Logs
+        print(f"Gemini API error {code}: {detail}", flush=True)
+        low = detail.lower()
         if code == 429:
             msg = "Too many requests. Even critics need a breather. Try again in a minute."
-        elif code in (400, 401, 403):
-            msg = "The API key looks invalid or not allowed. Check GEMINI_API_KEY."
+        elif "api key" in low or code == 401:
+            msg = "Google says the API key is invalid. Check GEMINI_API_KEY, then redeploy."
+        elif "location" in low:
+            msg = "Google says the Gemini API isn't available from this server's region."
+        elif code == 403:
+            msg = "Google refused the request (403). The key may be restricted or disabled."
         elif code == 404:
             msg = f"Model '{MODEL}' wasn't found. Change MODEL in app.py."
+        elif code == 400:
+            msg = "Google rejected the request (400). Check the Vercel logs for details."
         else:
             msg = "Gemini had a hiccup. Try again shortly."
         return jsonify(reply=msg), 502
