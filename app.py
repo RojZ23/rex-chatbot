@@ -10,7 +10,7 @@ from persona import SYSTEM_PROMPT
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
 
-MODEL = "gemini-2.5-flash"   # change here if Google renames/retires the model
+MODEL = "gemini-3.5-flash-lite"   # change here if Google renames/retires the model
 MAX_MESSAGE_LENGTH = 1000    # characters
 MAX_HISTORY = 20             # messages kept
 
