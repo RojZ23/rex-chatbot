@@ -210,7 +210,7 @@
       <div class="reticle" aria-hidden="true"></div>
       <div class="title">
         <h1>REX</h1>
-        <p>Blunt film critic. 80s horror or bust.</p>
+        <p>Blunt film critic. Every genre. No mercy.</p>
       </div>
       <div class="side">
         <div class="status" id="status"><i></i><span id="statusText">Online</span></div>
@@ -222,9 +222,9 @@
 
     <!-- Starter prompts (hidden after the first message) -->
     <div id="chips">
-      <button type="button">Best 80s horror film?</button>
-      <button type="button">Are sequels ever good?</button>
-      <button type="button">CGI or practical effects?</button>
+      <button type="button">Review Inception</button>
+      <button type="button">Is The Godfather overrated?</button>
+      <button type="button">Best sci-fi films to watch?</button>
     </div>
 
     <form id="form">
@@ -246,7 +246,7 @@
     const statusEl = document.getElementById("status");
     const statusText = document.getElementById("statusText");
 
-    const GREETING = "I'm Rex. Ask me about a movie and I'll tell you what I think. Brace yourself.";
+    const GREETING = "I'm Rex. Name a movie or series and I'll tell you what works, what doesn't, and whether it's worth your time.";
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     // The conversation lives here and is sent with every request
