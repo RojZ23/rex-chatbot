@@ -2,12 +2,17 @@
  
 A small website with an AI chatbot named **Rex**, a blunt film and TV critic who judges every genre on story, plot, characters, acting, pacing and craft. Built with **Flask** (Python), the **Google Gemini API**, **TMDB** for live movie data and **Supabase** for logins and saved chats, with a sci-fi terminal-style chat UI. No frameworks and no build step.
  
+## Video demo
+ 
+Watch Rex in action: https://youtu.be/xwVW1BoTNDc
+ 
 ## Features
  
 - Rex always takes a side and backs it with a specific craft reason (story, plot, characters, acting, pacing...)
 - Short answers under 100 words, or a full review ("Verdict: X/10") up to 150 words when you ask for one
 - Persona, rules, facts and example answers live in one easy-to-edit file (`persona.py`)
 - **Live movie and TV data** from TMDB: release dates, cast, directors, ratings, seasons, what's in cinemas, best-rated titles by genre
+- **Posters and actor photos** shown under Rex's replies when he looks up a title or a list
 - **Accounts and saved chats** (optional): sign up, log in, reopen or delete past chats, and **reset a forgotten password** by email
 - Each user can only ever see their own chats, enforced by the database (Row Level Security)
 - Your API keys stay on the server and are never put in the frontend
@@ -88,6 +93,8 @@ Setup:
    - Locally: `export TMDB_READ_ACCESS_TOKEN="your-token"`
    - Vercel: **Settings, Environment Variables**, then **redeploy**.
 4. Ask Rex "Who directed The Fly?", "Is Stranger Things still airing?", "What's in cinemas?" or "Best horror films?".
+ 
+**Pictures:** when Rex looks up a title, the page shows its poster and photos of the top 3 actors under his reply. For lists ("best horror films", "what's in cinemas") it shows a row of posters, up to 8 pictures per reply. The tools collect the image links from TMDB and the server sends them to the page separately, so Gemini never writes image links itself. Pictures only appear while the TMDB token is set, and they are not saved with old chats: reopening a saved chat brings back the text only.
  
 TMDB answers are cached for 10 minutes to save requests. TMDB is free for non-commercial use. Commercial use needs its own agreement. The site must show TMDB's credit line (already included at the bottom of the chat).
  
@@ -198,7 +205,7 @@ vercel --prod
    - **Not using accounts:** the server uses the history the browser sends.
 4. The server checks the input, trims the history to the last 20 messages and calls Gemini with Rex's persona as the `system_instruction`. If TMDB is on, Gemini can call the movie tools (up to 4 calls per question). If the tool request is rejected, the server retries once without tools.
 5. Logged-in users: the exchange is saved to the database. If saving fails, the reply is still shown.
-6. The server returns `{"reply": "...", "conversation_id": "...", "saved": true}` and the page types it out.
+6. The server returns `{"reply": "...", "conversation_id": "...", "saved": true, "images": [...]}`. The page types out the reply, then shows any `images` (TMDB posters and actor photos) under it.
  
 ### Endpoints
  
@@ -227,6 +234,7 @@ The three `/api/` endpoints need a login. Every database call is made with the u
 | "Database problem. Check the Vercel logs." | Usually the tables or policies are missing. Re-run the SQL in section 4 and read the exact error in **Vercel, Logs**. |
 | "That chat wasn't found." | The chat was deleted, or it belongs to another account. |
 | Replies show but chats don't appear in the sidebar | The save failed (the reply still shows). Check the SQL tables and **Vercel, Logs**. |
+| No posters or actor photos | `TMDB_READ_ACCESS_TOKEN` is missing (then redeploy), or the question didn't make Rex look anything up. Try "Tell me about The Thing". Pictures also don't come back when you reopen an old saved chat. |
 | Reset or confirmation link goes to the wrong site | Fix **Site URL** and **Redirect URLs** in Supabase, **Authentication, URL Configuration**. |
 | No reset email arrives | Check spam, and remember the free email limit of a few per hour. |
 | `TemplateNotFound: index.html` | The folder must be named exactly `templates`, and `vercel.json` should be present. |
